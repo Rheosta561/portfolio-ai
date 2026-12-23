@@ -2,10 +2,11 @@ import asyncio
 import json
 import logging
 import re
+import unicodedata
 from typing import TypedDict
 
 from groq import RateLimitError
-from langchain_core.messages import AIMessageChunk, HumanMessage, SystemMessage
+from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_groq import ChatGroq
 from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
@@ -63,27 +64,47 @@ async def stream_completion(client, messages, fallback=None):
             yield chunk
 
 
-async def with_capacity_excerpt(stream, state):
-    started = False
-    try:
-        async for chunk in stream:
-            started = started or bool(chunk.content)
-            yield chunk
-    except RateLimitError:
-        project = state["project"]
-        evidence = state["evidence"]
-        if started or not project or state["documents"] or not evidence:
-            raise
-        if len(evidence) > 1:
-            excerpt = evidence[1]["text"].split(". ", 1)[0].rstrip(".") + ". [2]"
-        elif evidence[0]["section"] == "Portfolio card":
-            excerpt = PROJECTS[project]["description"] + " [1]"
-        else:
-            raise
-        yield AIMessageChunk(
-            content="The model is busy. Here’s a related portfolio excerpt:\n\n"
-            + excerpt
-        )
+def acknowledgment(question):
+    text = unicodedata.normalize("NFKC", question).casefold()
+    text = " ".join(re.findall(r"\w+", text.replace("’", "").replace("'", "")))
+    if re.fullmatch(
+        r"(?:(?:ok(?:ay)?|alright|all right|great|cool) )?(?:thanks|thank you|thx)(?: a lot| so much)?",
+        text,
+    ):
+        return "You’re welcome!"
+    if text in {
+        "its alright",
+        "its all right",
+        "its okay",
+        "its ok",
+        "no worries",
+        "thats okay",
+        "thats alright",
+        "no problem",
+    }:
+        return "No worries."
+    if text in {
+        "alright",
+        "all right",
+        "sounds good",
+        "great",
+        "cool",
+        "nice",
+        "perfect",
+    }:
+        return "Sounds good."
+    if text in {
+        "ok",
+        "okay",
+        "okey",
+        "got it",
+        "understood",
+        "noted",
+        "fine",
+        "okay okay",
+    } or question.strip() in {"👍", "👌"}:
+        return "Got it."
+    return None
 
 
 def build(store, policy, clients):
@@ -103,6 +124,12 @@ def build(store, policy, clients):
             return {"route": "blocked"}
         if s["documents"]:
             return {"route": "materials"}
+        reply = acknowledgment(s["question"])
+        if reply:
+            write = get_stream_writer()
+            write({"type": "delta", "text": reply})
+            write({"type": "done", "project": s["project"], "suggestions": []})
+            return {"route": "listed"}
         directory = listing(s["question"], s["project"])
         if directory:
             lines, sources = directory
@@ -117,7 +144,7 @@ def build(store, policy, clients):
             write(
                 {
                     "type": "done",
-                    "project": "" if catalog else s["project"],
+                    "project": "",
                     "suggestions": catalog_prompts() if catalog else [],
                 }
             )
@@ -134,7 +161,11 @@ def build(store, policy, clients):
             if ROLE_MATCH.search(s["question"])
             else resolve(s["question"], s["project"])
         )
-        history = s["history"] if project == s["project"] else []
+        history = (
+            [turn for turn in s["history"] if not acknowledgment(turn["question"])]
+            if project == s["project"]
+            else []
+        )
         prior = " ".join(h["question"] for h in history[-2:])
         evidence = await asyncio.to_thread(store.search, s["question"], project, prior)
         safe = [
@@ -202,7 +233,7 @@ def build(store, policy, clients):
                 ],
                 None if images else clients.get("fallback"),
             )
-            async for chunk in with_capacity_excerpt(stream, s):
+            async for chunk in stream:
                 if not isinstance(chunk.content, str) or not chunk.content:
                     continue
                 answer += chunk.content

@@ -15,6 +15,7 @@ def public_links():
 
 
 LINKS = public_links()
+PUBLIC_EMAIL = "manubhav731@gmail.com"
 
 
 def listing(question, project):
@@ -28,6 +29,25 @@ def listing(question, project):
     q = re.sub(
         r"\b(?:anubhav(?: mishra)?(?: s)?|his|your|the|all|of|me|please)\b *", "", q
     ).strip()
+    # Only match a complete personal-contact request. Named project support
+    # questions and requests for project links stay with the selected card.
+    contact = re.sub(
+        r"^(?:is |how (?:can|do|could|should) (?:i|we) |where can i |i (?:want|need) to |best way to )",
+        "",
+        q,
+    )
+    contact = re.sub(r"\b(?:him|with|for|to)\b *", "", contact).strip()
+    if re.fullmatch(
+        r"(?:(?:public|professional|business) )?"
+        r"(?:contact(?:s| info(?:rmation)?| details?| options?| channels?)?|"
+        r"reach(?: out)?|get in touch|connect|email(?: address| id)?|e mail|(?:linkedin|github)(?: profile| link)?|contact links|email and (?:linkedin|github)(?: and github)?(?: links)?)",
+        contact,
+    ):
+        return [
+            f"Email: {PUBLIC_EMAIL}",
+            f"LinkedIn: {LINKS['LinkedIn']}",
+            f"GitHub: {LINKS['GitHub']}",
+        ], ["Anubhav Mishra — Professional links"]
     if project and q == "project":
         return None
     if re.fullmatch(

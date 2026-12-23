@@ -114,7 +114,9 @@ def create(cfg=None, store=None, clients=None):
         if len(rates) > 4096:
             rates.popitem(last=False)
         if len(hits) >= cfg.requests_per_minute or limit.locked():
-            raise HTTPException(429, "Please retry shortly.")
+            raise HTTPException(
+                429, "Chat is busy right now. Please wait a minute and try again."
+            )
         hits.append(now)
         await limit.acquire()
         try:
@@ -175,7 +177,7 @@ def create(cfg=None, store=None, clients=None):
                     json.dumps(
                         {
                             "type": "error",
-                            "message": "The model is at capacity. Please try again in a minute."
+                            "message": "The AI provider is experiencing high traffic. Please wait a minute and try again."
                             if isinstance(exc, RateLimitError)
                             else "The assistant could not finish. Please retry shortly.",
                         }
