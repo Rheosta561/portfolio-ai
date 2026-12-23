@@ -52,3 +52,5 @@ For Compose, PINECONE_SEED_API_KEY optionally overrides the runtime key for the 
 For a public deployment use HTTPS, disable proxy buffering for /chat, enforce an 11 MiB request limit, configure trusted client IP forwarding, and add edge rate limits and provider spend limits. Per-process limits and CORS do not authenticate users. Use a secret manager in production. The image excludes .env.
 
 References include [LangGraph streaming](https://docs.langchain.com/oss/python/langgraph/streaming), [ChatGroq](https://docs.langchain.com/oss/python/integrations/chat/groq), [NeMo Guardrails](https://docs.nvidia.com/nemo/guardrails/latest/), [Pinecone index hosts](https://docs.pinecone.io/guides/manage-data/target-an-index) and [uv Docker guidance](https://docs.astral.sh/uv/guides/integration/docker/).
+
+GROQ_FALLBACK_MODEL selects an optional second Groq model for text requests when the primary returns HTTP 429 before any answer text. It defaults to openai/gpt-oss-20b. Set it to the primary model to disable fallback. Image requests and interrupted answers are never replayed.

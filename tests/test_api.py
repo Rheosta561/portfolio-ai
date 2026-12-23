@@ -198,3 +198,41 @@ def test_production_requires_remote():
     cfg.validate_deployment(seed=True)
     with pytest.raises(RuntimeError, match="GROQ_API_KEY"):
         cfg.validate_deployment()
+
+
+@pytest.mark.parametrize(
+    "partial,available", [(False, True), (True, True), (False, False)]
+)
+def test_rate_limit_fallback(partial, available):
+    import asyncio
+
+    import httpx
+    from groq import RateLimitError
+
+    from server.workflow import stream_completion
+
+    async def limited(messages):
+        if partial:
+            yield AIMessageChunk(content="partial")
+        response = httpx.Response(
+            429, request=httpx.Request("POST", "https://example.org")
+        )
+        raise RateLimitError("limited", response=response, body=None)
+
+    fallback = Model() if available else None
+
+    async def collect():
+        return [
+            c
+            async for c in stream_completion(
+                NS(astream=limited), [NS(content="Hello")], fallback
+            )
+        ]
+
+    if partial or not available:
+        with pytest.raises(RateLimitError):
+            asyncio.run(collect())
+        assert not fallback or not fallback.calls
+    else:
+        assert asyncio.run(collect())
+        assert len(fallback.calls) == 1

@@ -9,6 +9,7 @@ from typing import Annotated
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
+from groq import RateLimitError
 from pydantic import BaseModel, Field, TypeAdapter
 from starlette.datastructures import UploadFile
 
@@ -174,7 +175,9 @@ def create(cfg=None, store=None, clients=None):
                     json.dumps(
                         {
                             "type": "error",
-                            "message": "The assistant could not finish. Please retry shortly.",
+                            "message": "The model is at capacity. Please try again in a minute."
+                            if isinstance(exc, RateLimitError)
+                            else "The assistant could not finish. Please retry shortly.",
                         }
                     )
                     + "\n"

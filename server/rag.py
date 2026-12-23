@@ -98,7 +98,7 @@ class Store:
             score_by=[
                 {"type": "embed", "field": "chunk_text", "query": question[:1000]}
             ],
-            top_k=5,
+            top_k=3 if project else 4,
             filter=filters,
             include_fields=["source", "section", "chunk_text"],
             timeout=10,

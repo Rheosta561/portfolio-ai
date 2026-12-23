@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     app_env: Literal["development", "production"] = "development"
     groq_api_key: SecretStr = SecretStr("")
     groq_model: str = "openai/gpt-oss-20b"
+    groq_fallback_model: str = "openai/gpt-oss-20b"
     groq_vision_model: str = "qwen/qwen3.8-27b"
     pinecone_index_host: str = ""
     pinecone_index_name: str = "portfolio-ai"
