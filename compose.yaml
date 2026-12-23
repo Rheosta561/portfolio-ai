@@ -1,0 +1,32 @@
+x-service: &service
+  build: .
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+services:
+  seed:
+    <<: *service
+    profiles: [indexing]
+    command: ["python", "-m", "server.rag"]
+    environment:
+      APP_ENV: production
+      PINECONE_INDEX_HOST: ${PINECONE_INDEX_HOST:-}
+      PINECONE_API_KEY: ${PINECONE_SEED_API_KEY:-${PINECONE_API_KEY:-}}
+      PINECONE_NAMESPACE: ${PINECONE_NAMESPACE:-portfolio-v1}
+      PINECONE_INDEX_NAME: ${PINECONE_INDEX_NAME:-portfolio-ai}
+  api:
+    <<: *service
+    environment:
+      APP_ENV: production
+      PINECONE_INDEX_HOST: ${PINECONE_INDEX_HOST:-}
+      PINECONE_API_KEY: ${PINECONE_API_KEY:-}
+      PINECONE_NAMESPACE: ${PINECONE_NAMESPACE:-portfolio-v1}
+      PINECONE_INDEX_NAME: ${PINECONE_INDEX_NAME:-portfolio-ai}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-20b}
+      GROQ_VISION_MODEL: ${GROQ_VISION_MODEL:-qwen/qwen3.8-27b}
+      ORIGINS: ${ORIGINS:-}
+      REQUESTS_PER_MINUTE: ${REQUESTS_PER_MINUTE:-20}
+      MAX_CONCURRENT: ${MAX_CONCURRENT:-6}
+      TIMEOUT_SECONDS: ${TIMEOUT_SECONDS:-45}
+    ports: ["127.0.0.1:8000:8000"]
+    restart: unless-stopped

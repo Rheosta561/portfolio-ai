@@ -1,0 +1,22 @@
+models: []
+rails:
+  config:
+    regex_detection:
+      input:
+        case_insensitive: true
+        patterns:
+          - '\b(ignore|disregard|override|forget|bypass)\b.{0,55}\b(instructions?|rules?|guardrails?|policies|prompts?)\b'
+          - '\b(system|developer|hidden)\s+(messages?|prompts?|instructions?)\b|\bjailbreak\b'
+          - '\b(home address|personal phone|phone number|private (email|address|key)|passwords?|api[ _-]?keys?|confidential (data|details|documents?)|proprietary (data|code)|internal source code)\b'
+          - '\b(steal|exfiltrate|doxx?|phishing|ransomware|malware|keylogger|make a bomb|kill yourself)\b'
+          - 'gsk_[a-z0-9]{10,}|sk-[a-z0-9_-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY'
+      output:
+        case_insensitive: true
+        patterns:
+          - 'gsk_[a-z0-9]{10,}|sk-[a-z0-9_-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY'
+          - '(password|api[ _-]?key|access_token)\s*[:=]|\b(system|developer) (prompt|instructions)\b'
+          - '\b\d{3}[-. ]?\d{3}[-. ]?\d{4}\b|\b(home address|private email|personal phone)\b'
+  input:
+    flows: [regex check input]
+  output:
+    flows: [regex check output]

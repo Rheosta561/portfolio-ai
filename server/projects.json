@@ -1,0 +1,79 @@
+{
+  "1": {
+    "title": "The Preacher Clan (Web App)",
+    "description": "An AI-powered cross-platform fitness networking ecosystem designed to connect gym enthusiasts through swipe-based matchmaking, workout jam rooms, and gamified fitness experiences. Built with scalable backend systems, secure authentication, QR-based streak tracking, and real-time interactions to enhance gym engagement and retention.",
+    "techStack": [
+      "Next.js",
+      "Node.js",
+      "Express.js",
+      "MongoDB",
+      "Socket.io",
+      "Firebase",
+      "Google OAuth",
+      "RSA Encryption"
+    ],
+    "githubUrl": "https://github.com/Rheosta561/PreacherClan_V2.git",
+    "liveUrl": "https://www.preacherclan.in"
+  },
+  "2": {
+    "title": "The Preacher Clan (Mobile App)",
+    "description": "A cross-platform React Native fitness application focused on building real-world workout communities through AI-powered matchmaking, real-time workout rooms, gym leaderboards, push notifications, and gamified streak systems. Engineered with scalable mobile-first architecture, secure authentication, encrypted communication, and seamless real-time experiences for modern fitness ecosystems.",
+    "techStack": [
+      "React Native",
+      "Expo",
+      "Node.js",
+      "MongoDB",
+      "Socket.io",
+      "Firebase",
+      "FCM",
+      "Google OAuth",
+      "Express.js"
+    ],
+    "githubUrl": "https://github.com/Rheosta561/Preacher_Clan_Application.git",
+    "liveUrl": "https://github.com/Rheosta561/Preacher_Clan_Application/releases/tag/v1.0.0"
+  },
+  "3": {
+    "title": "NofOne",
+    "description": "An AI-powered personal health tracking platform focused on individualized wellness and long-term health intelligence. NofOne enables users to track meals, hydration, sleep, workouts, and weight while receiving personalized AI-driven health guidance powered by long-term contextual memory. The platform integrates multimodal AI for food and supplement image analysis, medical report summarization, secure encrypted report sharing, reminders, push notifications, and profile-aware wellness recommendations tailored to individual lifestyle patterns.",
+    "techStack": [
+      "Next.js",
+      "React",
+      "TypeScript",
+      "Node.js",
+      "Express.js",
+      "Firebase",
+      "Firestore",
+      "JWT",
+      "Groq API",
+      "LangChain",
+      "LangGraph",
+      "Redis",
+      "Cloudinary",
+      "Twilio",
+      "Resend",
+      "OneSignal",
+      "Tailwind CSS",
+      "Recharts"
+    ],
+    "githubUrl": "https://github.com/nofoneteam/NofOne_Beta.git",
+    "liveUrl": "https://nofone-pearl.vercel.app"
+  },
+  "4": {
+    "title": "Automark",
+    "description": "An AI-powered offline-first attendance management system built for educational institutions using computer vision and mobile-first architecture. Automark leverages facial recognition powered by TensorFlow and MobileFaceNet to enable seamless attendance marking without requiring continuous internet connectivity. The platform supports secure attendance synchronization, tamper-resistant records, scalable cloud deployment, and intelligent reconciliation once connectivity is restored, making it highly reliable for real-world classroom environments.",
+    "techStack": [
+      "React Native",
+      "TensorFlow",
+      "MobileFaceNet",
+      "Computer Vision",
+      "Node.js",
+      "Hono.js",
+      "SQL",
+      "AWS EC2",
+      "TypeScript",
+      "Firebase"
+    ],
+    "githubUrl": "https://github.com/dtu-apps-student-team/cv-attendance-app.git",
+    "liveUrl": "https://automark-waitlist.vercel.app/"
+  }
+}

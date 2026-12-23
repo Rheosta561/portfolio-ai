@@ -1,0 +1,9 @@
+*
+!pyproject.toml
+!uv.lock
+!server/
+!server/*.py
+!server/*.json
+!server/*.yml
+!0*.md
+**/__pycache__/
