@@ -5,13 +5,15 @@ import re
 from typing import TypedDict
 
 from groq import RateLimitError
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import AIMessageChunk, HumanMessage, SystemMessage
 from langchain_groq import ChatGroq
 from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
 
+from .context import catalog_prompts, resolve, suggestions
+from .directory import listing
 from .policy import SYSTEM
-from .rag import PROJECTS
+from .rag import PROJECTS, ROLE_MATCH
 
 
 class State(TypedDict, total=False):
@@ -61,6 +63,29 @@ async def stream_completion(client, messages, fallback=None):
             yield chunk
 
 
+async def with_capacity_excerpt(stream, state):
+    started = False
+    try:
+        async for chunk in stream:
+            started = started or bool(chunk.content)
+            yield chunk
+    except RateLimitError:
+        project = state["project"]
+        evidence = state["evidence"]
+        if started or not project or state["documents"] or not evidence:
+            raise
+        if len(evidence) > 1:
+            excerpt = evidence[1]["text"].split(". ", 1)[0].rstrip(".") + ". [2]"
+        elif evidence[0]["section"] == "Portfolio card":
+            excerpt = PROJECTS[project]["description"] + " [1]"
+        else:
+            raise
+        yield AIMessageChunk(
+            content="The model is busy. Here’s a related portfolio excerpt:\n\n"
+            + excerpt
+        )
+
+
 def build(store, policy, clients):
     async def supervise(s):
         data = "\n".join(
@@ -78,6 +103,25 @@ def build(store, policy, clients):
             return {"route": "blocked"}
         if s["documents"]:
             return {"route": "materials"}
+        directory = listing(s["question"], s["project"])
+        if directory:
+            lines, sources = directory
+            write = get_stream_writer()
+            if not await policy.allowed("\n\n".join(lines), "assistant"):
+                write({"type": "blocked", "reason": "output"})
+                return {"route": "blocked"}
+            write({"type": "sources", "sources": sources})
+            for index, line in enumerate(lines):
+                write({"type": "delta", "text": ("\n\n" if index else "") + line})
+            catalog = len(sources) == len(PROJECTS)
+            write(
+                {
+                    "type": "done",
+                    "project": "" if catalog else s["project"],
+                    "suggestions": catalog_prompts() if catalog else [],
+                }
+            )
+            return {"route": "listed"}
         if s["project"] or re.search(
             r"project|preacher|automark|nofone|repmate", s["question"], re.IGNORECASE
         ):
@@ -85,18 +129,26 @@ def build(store, policy, clients):
         return {"route": "profile"}
 
     async def retrieve(s):
-        project = s["project"]
-        prior = " ".join(h["question"] for h in s["history"][-2:])
-        hint = PROJECTS[project]["title"] if project else ""
-        query = f"{hint} {s['question']} {prior[:240]}"
-        evidence = await asyncio.to_thread(store.search, query, project)
+        project = (
+            ""
+            if ROLE_MATCH.search(s["question"])
+            else resolve(s["question"], s["project"])
+        )
+        history = s["history"] if project == s["project"] else []
+        prior = " ".join(h["question"] for h in history[-2:])
+        evidence = await asyncio.to_thread(store.search, s["question"], project, prior)
         safe = [
             r for r in evidence if await policy.allowed(r["section"] + " " + r["text"])
         ]
         if evidence and not safe:
             get_stream_writer()({"type": "blocked", "reason": "retrieval"})
             return {"route": "blocked"}
-        return {"evidence": safe}
+        return {
+            "evidence": safe,
+            "project": project,
+            "history": history,
+            "route": "engineer" if project and not s["documents"] else s["route"],
+        }
 
     def specialist(instruction):
         async def respond(s):
@@ -116,7 +168,10 @@ def build(store, policy, clients):
                 "selected_project": PROJECTS[s["project"]]["title"]
                 if s["project"]
                 else None,
-                "history": s["history"],
+                "history": [
+                    {"question": h["question"][:400], "answer": h["answer"][:600]}
+                    for h in s["history"][-2:]
+                ],
                 "sources": [dict(number=i, **e) for i, e in enumerate(evidence, 1)],
                 "uploaded_text": [d["text"] for d in s["documents"] if "text" in d],
                 "question": s["question"],
@@ -139,14 +194,15 @@ def build(store, policy, clients):
             )
             answer = ""
             sent = 0
-            async for chunk in stream_completion(
+            stream = stream_completion(
                 client,
                 [
                     SystemMessage(content=SYSTEM + "\n" + instruction),
                     HumanMessage(content=content),
                 ],
                 None if images else clients.get("fallback"),
-            ):
+            )
+            async for chunk in with_capacity_excerpt(stream, s):
                 if not isinstance(chunk.content, str) or not chunk.content:
                     continue
                 answer += chunk.content
@@ -166,7 +222,13 @@ def build(store, policy, clients):
                 return {}
             if sent < len(answer):
                 write({"type": "delta", "text": answer[sent:]})
-            write({"type": "done"})
+            write(
+                {
+                    "type": "done",
+                    "project": s["project"],
+                    "suggestions": suggestions(s["project"], s["question"]),
+                }
+            )
             return {}
 
         return respond
@@ -177,13 +239,13 @@ def build(store, policy, clients):
     g.add_node(
         "profile",
         specialist(
-            "Career agent. Summarize education, public experience and skills. For a greeting or help request, describe available portfolio topics."
+            "Career agent. Summarize education, public experience and skills. For career or experience questions, lead with documented employers, roles, dates, and concrete contributions. Distinguish projects from employment. For a greeting or help request, describe available portfolio topics."
         ),
     )
     g.add_node(
         "engineer",
         specialist(
-            "Project agent. Prioritize the selected project. Separate web and mobile stacks. Use only the selected card for live or repository links when available."
+            "Project agent. Prioritize the selected project. Do not infer undocumented implementation details. Distinguish conceptual architecture from verified behavior. For AutoMark synchronization, explicitly say the local storage mechanism and conflict policy are unspecified. Never assume a local database, queue, or sync schedule. Separate web and mobile stacks. Use only the selected card for live or repository links when available."
         ),
     )
     g.add_node(
@@ -194,7 +256,8 @@ def build(store, policy, clients):
     )
     g.add_edge(START, "supervisor")
     g.add_conditional_edges(
-        "supervisor", lambda s: END if s["route"] == "blocked" else "retrieve"
+        "supervisor",
+        lambda s: END if s["route"] in {"blocked", "listed"} else "retrieve",
     )
     g.add_conditional_edges(
         "retrieve", lambda s: END if s["route"] == "blocked" else s["route"]

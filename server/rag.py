@@ -7,6 +7,7 @@ from pathlib import Path
 from pinecone import Pinecone
 
 from .config import ROOT, Settings
+from .sections import sections
 
 MODEL = "llama-text-embed-v2"
 DOCS = {
@@ -32,6 +33,44 @@ def chunks(path):
             yield heading, " ".join(words[start : start + 135])
             if start + 135 >= len(words):
                 break
+
+
+ROLE_MATCH = re.compile(
+    r"job description|match (?:his |anubhav.s )?skills|fit for (?:this |the |a )?role|role fit",
+    re.IGNORECASE,
+)
+
+
+CAREER = re.compile(
+    r"\b(?:intern(?:s|ed|ing|ships?)?|careers?|experiences?|employment|"
+    r"work(?:ed|ing)? (?:history|at|for|experience)|jobs?|employers?|"
+    r"professional background|qualcomm|where (?:did|has) .{0,25}work(?:ed)?|what (?:he has|has he) done)\b",
+    re.IGNORECASE,
+)
+
+
+def career_evidence(rows):
+    """Keep role headings with their child sections even if semantic hits omit them."""
+    sections = []
+    for row in rows:
+        if row["doc"] != "profile":
+            continue
+        heading = row["section"]
+        if re.search(
+            r"\b(?:intern|internship)\b", heading, re.IGNORECASE
+        ) and re.search(r"\b20\d\d\b", heading):
+            sections.append(row)
+    evidence = []
+    for role in sections:
+        for row in rows:
+            if (
+                row["doc"] == "profile"
+                and role["index"] <= row["index"] <= role["index"] + 2
+            ):
+                evidence.append(
+                    {key: row[key] for key in ("source", "section", "text")}
+                )
+    return evidence
 
 
 class Store:
@@ -68,8 +107,32 @@ class Store:
     def ready(self):
         return self.visible() == set(self.ids)
 
-    def search(self, question, project):
+    def search(self, question, project, prior=""):
+        if ROLE_MATCH.search(question):
+            profile = career_evidence(self.rows)
+            profile.extend(
+                {k: row[k] for k in ("source", "section", "text")}
+                for row in self.rows
+                if row["doc"] == "profile"
+                and row["section"]
+                in {"Technical skills inventory", "Deployment and collaboration"}
+            )
+            return profile + [
+                {
+                    "source": card["title"],
+                    "section": "Portfolio card",
+                    "text": json.dumps(card, ensure_ascii=False),
+                }
+                for card in PROJECTS.values()
+            ]
+        current = question
         evidence = []
+        career = not project and CAREER.search(question)
+        if career:
+            evidence = career_evidence(self.rows)
+            question = f"Anubhav Mishra professional experience internships employers roles and accomplishments: {question}"
+        elif prior:
+            question = f"{question} {prior[:240]}"
         if project:
             card = PROJECTS[project]
             evidence.append(
@@ -81,7 +144,12 @@ class Store:
             )
             if project == "3":
                 return evidence
-        scope = SCOPE.get(project)
+        scope = "profile" if career else SCOPE.get(project)
+        if project:
+            matched = sections(self.rows, scope, current, project)
+            if matched:
+                return evidence + matched
+            question = f"{card['title']} {question}"
         if not project and re.search(r"nofone", question, re.IGNORECASE):
             evidence.append(
                 {
@@ -103,7 +171,12 @@ class Store:
             include_fields=["source", "section", "chunk_text"],
             timeout=10,
         ).matches
+        seen = {(row["source"], row["section"]) for row in evidence}
         for hit in hits:
+            if career and (hit.get("source"), hit.get("section")) in seen:
+                continue
+            if career and len(evidence) >= 5:
+                break
             if hit.score is not None and hit.score >= 0.20:
                 evidence.append(
                     {
