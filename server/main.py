@@ -13,6 +13,7 @@ from groq import RateLimitError
 from pydantic import BaseModel, Field, TypeAdapter
 from starlette.datastructures import UploadFile
 
+from . import journey, telemetry
 from .config import Settings
 from .files import attachments
 from .policy import Policy
@@ -47,8 +48,19 @@ def create(cfg=None, store=None, clients=None):
             engines = models(cfg) if clients is None else clients
             app.state.graph = build(db, Policy(), engines)
             app.state.ready = bool(engines)
+            app.state.tracer = None
+            if cfg.langfuse_public_key and cfg.langfuse_secret_key.get_secret_value():
+                from langfuse import Langfuse
+
+                app.state.tracer = Langfuse(
+                    public_key=cfg.langfuse_public_key,
+                    secret_key=cfg.langfuse_secret_key.get_secret_value(),
+                    base_url=cfg.langfuse_base_url,
+                )
             yield
         finally:
+            if getattr(app.state, "tracer", None):
+                await asyncio.to_thread(app.state.tracer.flush)
             if not store:
                 db.close()
 
@@ -78,7 +90,7 @@ def create(cfg=None, store=None, clients=None):
                                 "history": {"type": "string", "default": "[]"},
                                 "project": {
                                     "type": "string",
-                                    "enum": ["", "1", "2", "3", "4"],
+                                    "enum": ["", "1", "2", "3", "4", "codearc"],
                                 },
                                 "files": {
                                     "type": "array",
@@ -129,7 +141,7 @@ def create(cfg=None, store=None, clients=None):
                     not isinstance(question, str)
                     or not isinstance(project, str)
                     or len(question) > 3000
-                    or (project and project not in PROJECTS)
+                    or (project and project != "codearc" and project not in PROJECTS)
                 ):
                     raise HTTPException(422, "Invalid question or project.")
                 files = form.getlist("files")
@@ -153,6 +165,9 @@ def create(cfg=None, store=None, clients=None):
             raise
 
         async def stream():
+            metrics = {"journey": journey.relevant(question, project)}
+            span = telemetry.begin(app.state.tracer) if metrics["journey"] else None
+            token = telemetry.stats.set(metrics)
             first = None
             outcome = "disconnected"
             try:
@@ -186,6 +201,13 @@ def create(cfg=None, store=None, clients=None):
                 )
             finally:
                 limit.release()
+                metrics.update(
+                    outcome=outcome,
+                    first_delta_ms=first,
+                    total_ms=round(1000 * (time.monotonic() - now)),
+                )
+                telemetry.stats.reset(token)
+                telemetry.finish(metrics, span)
                 log.info(
                     "chat outcome=%s first_delta_ms=%s total_ms=%d",
                     outcome,

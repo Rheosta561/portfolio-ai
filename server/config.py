@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     groq_model: str = "openai/gpt-oss-20b"
     groq_fallback_model: str = "openai/gpt-oss-20b"
     groq_vision_model: str = "qwen/qwen3.8-27b"
+    langfuse_public_key: str = ""
+    langfuse_secret_key: SecretStr = SecretStr("")
+    langfuse_base_url: str = "https://cloud.langfuse.com"
     pinecone_index_host: str = ""
     pinecone_index_name: str = "portfolio-ai"
     pinecone_api_key: SecretStr = SecretStr("")

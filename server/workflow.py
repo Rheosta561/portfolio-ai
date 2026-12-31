@@ -3,6 +3,7 @@ import json
 import logging
 import re
 import unicodedata
+from time import perf_counter
 from typing import TypedDict
 
 from groq import RateLimitError
@@ -11,6 +12,7 @@ from langchain_groq import ChatGroq
 from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
 
+from . import journey, telemetry
 from .context import catalog_prompts, resolve, suggestions
 from .directory import listing
 from .policy import SYSTEM
@@ -53,6 +55,8 @@ async def stream_completion(client, messages, fallback=None):
     started = False
     try:
         async for chunk in client.astream(messages):
+            if getattr(chunk, "usage_metadata", None):
+                telemetry.mark(tokens=dict(chunk.usage_metadata))
             if chunk.content:
                 started = True
                 yield chunk
@@ -61,6 +65,8 @@ async def stream_completion(client, messages, fallback=None):
             raise
         logging.getLogger("uvicorn.error").info("Groq text rate limit, using fallback")
         async for chunk in fallback.astream(messages):
+            if getattr(chunk, "usage_metadata", None):
+                telemetry.mark(tokens=dict(chunk.usage_metadata))
             yield chunk
 
 
@@ -156,10 +162,17 @@ def build(store, policy, clients):
         return {"route": "profile"}
 
     async def retrieve(s):
+        q = s["question"]
+        arc = journey.relevant(q, s["project"])
+        current = "" if s["project"] == "codearc" else s["project"]
         project = (
-            ""
-            if ROLE_MATCH.search(s["question"])
-            else resolve(s["question"], s["project"])
+            "codearc"
+            if arc
+            else (
+                ""
+                if ROLE_MATCH.search(s["question"])
+                else resolve(s["question"], current)
+            )
         )
         history = (
             [turn for turn in s["history"] if not acknowledgment(turn["question"])]
@@ -167,7 +180,48 @@ def build(store, policy, clients):
             else []
         )
         prior = " ".join(h["question"] for h in history[-2:])
-        evidence = await asyncio.to_thread(store.search, s["question"], project, prior)
+        if arc:
+            combined = bool(
+                re.search(
+                    r"qualcomm|internship|portfolio projects|compare.*portfolio|education|cgpa",
+                    q,
+                    re.IGNORECASE,
+                )
+            )
+            telemetry.mark(route="combined" if combined else "codearc", reranked=False)
+            start = perf_counter()
+            task = asyncio.to_thread(
+                journey.lookup, store, q, history[-1]["question"] if history else ""
+            )
+            if combined:
+                (evidence, missing), other = await asyncio.gather(
+                    task, asyncio.to_thread(store.search, q, "", "")
+                )
+                evidence += other[:3]
+            else:
+                evidence, missing = await task
+            telemetry.mark(
+                retrieval_ms=telemetry.elapsed(start),
+                records=[r["record_id"] for r in evidence if "record_id" in r],
+            )
+            if missing:
+                write = get_stream_writer()
+                if not await policy.allowed(missing, "assistant"):
+                    write({"type": "blocked", "reason": "output"})
+                else:
+                    write({"type": "delta", "text": missing})
+                    write(
+                        {
+                            "type": "done",
+                            "project": "codearc",
+                            "suggestions": ["What did The Raid cover?"],
+                        }
+                    )
+                return {"route": "blocked"}
+        else:
+            evidence = await asyncio.to_thread(
+                store.search, s["question"], project, prior
+            )
         safe = [
             r for r in evidence if await policy.allowed(r["section"] + " " + r["text"])
         ]
@@ -178,7 +232,11 @@ def build(store, policy, clients):
             "evidence": safe,
             "project": project,
             "history": history,
-            "route": "engineer" if project and not s["documents"] else s["route"],
+            "route": "journey"
+            if arc and not s["documents"]
+            else "engineer"
+            if project and not s["documents"]
+            else s["route"],
         }
 
     def specialist(instruction):
@@ -196,7 +254,9 @@ def build(store, policy, clients):
                 return {}
             evidence = s["evidence"]
             payload = {
-                "selected_project": PROJECTS[s["project"]]["title"]
+                "selected_project": "CodeArc 2.0"
+                if s["project"] == "codearc"
+                else PROJECTS[s["project"]]["title"]
                 if s["project"]
                 else None,
                 "history": [
@@ -225,6 +285,7 @@ def build(store, policy, clients):
             )
             answer = ""
             sent = 0
+            generation_start = perf_counter()
             stream = stream_completion(
                 client,
                 [
@@ -246,6 +307,7 @@ def build(store, policy, clients):
                     return {}
                 write({"type": "delta", "text": answer[sent:boundary]})
                 sent = boundary
+            telemetry.mark(generation_ms=telemetry.elapsed(generation_start))
             if not answer.strip():
                 raise ValueError("Empty completion")
             if not await policy.allowed(answer, "assistant"):
@@ -257,7 +319,9 @@ def build(store, policy, clients):
                 {
                     "type": "done",
                     "project": s["project"],
-                    "suggestions": suggestions(s["project"], s["question"]),
+                    "suggestions": ["What happened on Day 68?", "Explain LURE-RAG"]
+                    if s["project"] == "codearc"
+                    else suggestions(s["project"], s["question"]),
                 }
             )
             return {}
@@ -267,6 +331,12 @@ def build(store, policy, clients):
     g = StateGraph(State)
     g.add_node("supervisor", supervise)
     g.add_node("retrieve", retrieve)
+    g.add_node(
+        "journey",
+        specialist(
+            "CodeArc 2.0 is Anubhav’s reconstructed 90-day challenge. 43 individual entries and five grouped notes cover 65 days. Distinguish designs from deployments and reported experiments from clinical evidence. Cite each claim with [number] and its actual day or range. Never assign a grouped activity to a single day. A project summary is not a dated record. Do not invent missing facts. Never infer gains for LURE-RAG."
+        ),
+    )
     g.add_node(
         "profile",
         specialist(
