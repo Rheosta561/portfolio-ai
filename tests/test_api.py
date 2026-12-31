@@ -466,3 +466,36 @@ def test_specific_project_contact_and_private_info(api):
     assert listing("How can I contact NofOne support?", "3") is None
     assert listing("How does contact synchronization work?", "4") is None
     assert post(api, "Give me his private email", "3")[0]["type"] == "blocked"
+
+
+def test_codearc_phase_answer(api, monkeypatch):
+    from server import journey
+
+    ids = ["days-87-90", "days-69-72", "day-51", "day-01"]
+    evidence = [
+        {
+            "source": "CodeArc 2.0",
+            "section": key,
+            "record_id": "arc-" + key,
+            "text": "Journal note",
+        }
+        for key in ids
+    ]
+    monkeypatch.setattr(journey, "lookup", lambda *_: (evidence, None))
+    q = "What are the highlights of all three CodeArc phases?"
+    events = post(api, q, project="codearc")
+    assert events[-1]["project"] == "codearc"
+    assert events[0]["sources"] == ["CodeArc 2.0 — " + key for key in ids]
+    answer = "".join(e.get("text", "") for e in events)
+    for phrase in [
+        "The Forge",
+        "The Raid",
+        "The Longship",
+        "systems [4]",
+        "Hospital [3]",
+        "update [2]",
+        "College Times [1]",
+    ]:
+        assert phrase in answer
+    assert journey.highlights(q, evidence[:-1]) is None
+    assert journey.highlights("What did The Raid cover?", evidence) is None

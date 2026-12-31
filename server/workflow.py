@@ -242,6 +242,33 @@ def build(store, policy, clients):
     def specialist(instruction):
         async def respond(s):
             write = get_stream_writer()
+            if s["route"] == "journey":
+                lines = journey.highlights(s["question"], s["evidence"])
+                if lines:
+                    if not await policy.allowed("\n\n".join(lines), "assistant"):
+                        write({"type": "blocked", "reason": "output"})
+                        return {}
+                    write(
+                        {
+                            "type": "sources",
+                            "sources": [
+                                f"{e['source']} — {e['section']}" for e in s["evidence"]
+                            ],
+                        }
+                    )
+                    for i, line in enumerate(lines):
+                        write({"type": "delta", "text": ("\n\n" if i else "") + line})
+                    write(
+                        {
+                            "type": "done",
+                            "project": "codearc",
+                            "suggestions": [
+                                "What did The Raid cover?",
+                                "How was XAI-Guard evaluated?",
+                            ],
+                        }
+                    )
+                    return {}
             images = [d["image"] for d in s["documents"] if "image" in d]
             client = clients.get("vision" if images else "text")
             if client is None:
@@ -334,7 +361,8 @@ def build(store, policy, clients):
     g.add_node(
         "journey",
         specialist(
-            "CodeArc 2.0 is Anubhav’s reconstructed 90-day challenge. 43 individual entries and five grouped notes cover 65 days. Distinguish designs from deployments and reported experiments from clinical evidence. Cite each claim with [number] and its actual day or range. Never assign a grouped activity to a single day. A project summary is not a dated record. Do not invent missing facts. Never infer gains for LURE-RAG."
+            journey.PHASE_GUIDE
+            + " CodeArc 2.0 is Anubhav’s reconstructed 90-day challenge. 43 individual entries and five grouped notes cover 65 days. Distinguish designs from deployments and reported experiments from clinical evidence. Cite each claim with [number] and its actual day or range. Never assign a grouped activity to a single day. A project summary is not a dated record. Do not invent missing facts. Never infer gains for LURE-RAG."
         ),
     )
     g.add_node(

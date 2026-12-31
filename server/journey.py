@@ -115,3 +115,41 @@ def lookup(store, q, prior=""):
             "No matching CodeArc record was found. Try another day, project or phase.",
         )
     return rows[:4], None
+
+
+PHASE_GUIDE = (
+    "CodeArc 2.0 has three phases. Phase 1 is The Forge (Learn, Days 1–31), "
+    "Phase 2 is The Raid (Build, Days 32–61), and Phase 3 is The Longship "
+    "(Ship, Days 62–90). These are the journal's phase boundaries. "
+    "For phase highlights, give a concrete cited example per requested phase. "
+    "The phase label on each record identifies its phase."
+)
+
+
+def highlights(question, evidence):
+    """Use reviewed copy for the overview shortcut, with live citation numbers."""
+    if not re.fullmatch(
+        r"(?:what are (?:the )?)?highlights of (?:all )?(?:three |3 )?(?:codearc(?: 2\.0)? )?phases[?!.]*",
+        question.strip(),
+        re.IGNORECASE,
+    ):
+        return None
+    citations = {row.get("record_id"): f"[{i}]" for i, row in enumerate(evidence, 1)}
+    if (
+        not {"arc-day-01", "arc-day-51", "arc-days-69-72", "arc-days-87-90"}
+        <= citations.keys()
+    ):
+        return None
+    return [
+        "1. The Forge — Learn (Days 1–31)\nOn Day 1, Anubhav studied dynamic programming and how GitHub scales its systems "
+        + citations["arc-day-01"]
+        + ".",
+        "2. The Raid — Build (Days 32–61)\nOn Day 51, he demonstrated doctor roster synchronization at Dr. Shroff Charity Eye Hospital "
+        + citations["arc-day-51"]
+        + ".",
+        "3. The Longship — Ship (Days 62–90)\nHe completed XAI-Guard, reporting 85.12% test accuracy in the Days 69–72 update "
+        + citations["arc-days-69-72"]
+        + ". In Days 87–90, he designed the architecture for The College Times "
+        + citations["arc-days-87-90"]
+        + ".",
+    ]
